@@ -236,6 +236,7 @@ tr:hover td{background:var(--bg2)}
         <div class="notif-list" id="notif-list"><div class="notif-empty">Sin actividad reciente</div></div>
       </div>
     </div>
+    <button class="btn sm" onclick="openExport()" title="Exportar a Excel">📊 Excel</button>
     <button class="btn sm" onclick="openSettings()">⚙️ Ajustes</button>
   </div>
 </div>
@@ -577,6 +578,27 @@ ALTER PUBLICATION supabase_realtime ADD TABLE contactos_shirake;</code>
   </div>
 </div>
 
+<!-- Modal Exportar Excel -->
+<div id="expov" class="ov" style="display:none" onclick="if(event.target===this)closeModal()">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-title"><span>📊 Exportar a Excel</span><button class="btn sm" onclick="closeModal()">✕</button></div>
+    <div style="font-size:12px;color:var(--txt2);margin-bottom:12px">Marca qué quieres descargar. Cada apartado sale en una hoja del Excel; pulsa «Columnas» para elegir también los datos de cada hoja.</div>
+    <div id="exp-secs"></div>
+    <div class="msec">
+      <div class="msec-title">📅 Fechas (opcional)</div>
+      <div class="fg">
+        <div class="fl"><label>Desde</label><input type="date" id="exp-desde"></div>
+        <div class="fl"><label>Hasta</label><input type="date" id="exp-hasta"></div>
+      </div>
+      <div style="font-size:11px;color:var(--txt2);margin-top:6px">Filtra pedidos por fecha de pedido, facturas por fecha de factura y movimientos por su fecha.</div>
+    </div>
+    <div class="mbt">
+      <button class="btn" onclick="closeModal()">Cancelar</button>
+      <button class="btn p" id="exp-btn" onclick="exportarExcel()">⬇️ Descargar Excel</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal IA -->
 <div id="iaov" class="ov" style="display:none" onclick="if(event.target===this)closeModal()">
   <div class="modal" style="max-width:600px">
@@ -746,7 +768,7 @@ function mismoCliente(a,b){const na=normNom(a);return !!na&&na===normNom(b);}
 function pedidosDeContacto(c){return DB.pedidos.filter(p=>p.contacto_id?p.contacto_id===c.id:mismoCliente(p.cliente,c.nombre));}
 function contactoDePedido(p){return (p.contacto_id&&DB.contactos.find(c=>c.id===p.contacto_id))||DB.contactos.find(c=>mismoCliente(c.nombre,p.cliente))||null;}
 function fd(d){if(!d)return '';try{const[y,m,dd]=d.split('-');return dd+'/'+m+'/'+y;}catch{return d;}}
-function closeModal(){['pedov','stkov','movov','conov','setov','iaov'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});}
+function closeModal(){['pedov','stkov','movov','conov','setov','iaov','expov'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
 
 function showPage(n){
@@ -2258,6 +2280,90 @@ function saveSettings(){
 function copiarSQL(){
   const sql=document.getElementById('sql-migration').textContent;
   navigator.clipboard.writeText(sql).then(()=>alert('✅ SQL copiado. Pégalo en Supabase → SQL Editor y ejecútalo.')).catch(()=>alert('Copia manualmente el texto del recuadro'));
+}
+
+// ─── EXPORTAR A EXCEL ────────────────────────────────────────────────────────
+// Cada apartado es una hoja; cada columna se puede marcar o desmarcar
+const _num=v=>parseFloat(v)||0;
+const _stkNom=id=>(DB.stock.find(s=>s.id===id)||{}).producto||'';
+const EXP_SECS=[
+  {k:'pedidos',t:'📋 Pedidos',hoja:'Pedidos',fecha:'fecha_pedido',rows:()=>DB.pedidos,cols:[
+    ['ID',p=>genId(p)],['Estado',p=>getProceso(p).label.replace(/^\S+\s/,'')],['Cliente',p=>p.cliente||''],['NIF',p=>p.nif||''],
+    ['F. pedido',p=>fd(p.fecha_pedido)],['F. prevista',p=>fd(p.fecha_prevista)],['Dirección entrega',p=>p.dir_entrega||''],
+    ['Productos',p=>getLineas(p).filter(l=>l.producto).map(l=>l.producto+(l.cajas?` (${l.cajas} cajas)`:'')).join('; ')],
+    ['Cajas',p=>lineasTotalCajas(p)],['Albarán',p=>p.albaran||''],['F. albarán',p=>fd(p.fecha_albaran)],
+    ['Factura',p=>p.factura||''],['F. factura',p=>fd(p.fecha_factura)],['Importe (€)',p=>_num(p.importe)],['F. cobro',p=>fd(p.cobro)],['Notas',p=>p.notas||'']]},
+  {k:'facturas',t:'🧾 Facturas',hoja:'Facturas',fecha:'fecha_factura',rows:()=>DB.pedidos.filter(p=>(p.factura||'').trim()),cols:[
+    ['Nº factura',p=>p.factura],['F. factura',p=>fd(p.fecha_factura)],['Cliente',p=>p.cliente||''],['NIF',p=>p.nif||''],
+    ['Pedido',p=>genId(p)],['Albarán',p=>p.albaran||''],['Importe (€)',p=>_num(p.importe)],
+    ['Cobrada',p=>(p.cobro||'').trim()?'Sí':'No'],['F. cobro',p=>fd(p.cobro)]]},
+  {k:'stock',t:'📦 Stock',hoja:'Stock',rows:()=>DB.stock,cols:[
+    ['Producto',s=>s.producto||''],['Gama',s=>s.gama||''],['Código',s=>s.codigo||''],['Cajas',s=>s.cajas||0],['Mínimo',s=>s.cajas_min||0],
+    ['Estado',s=>s.cajas<=0?'Sin stock':s.cajas<=(s.cajas_min||0)?'Stock bajo':'Suficiente'],
+    ['Lote',s=>s.lote||''],['Referencia',s=>s.referencia||''],['Caducidad',s=>fd(s.caducidad)],['Notas',s=>s.notas||'']]},
+  {k:'movimientos',t:'📜 Historial de stock',hoja:'Historial',fecha:'fecha',rows:()=>DB.movimientos,cols:[
+    ['Fecha',m=>fd(m.fecha)],['Producto',m=>_stkNom(m.stock_id)],['Tipo',m=>m.tipo||''],['Cajas',m=>m.cajas||0],['Referencia',m=>m.ref||''],['Notas',m=>m.notas||'']]},
+  {k:'contactos',t:'👥 Contactos',hoja:'Contactos',rows:()=>DB.contactos,cols:[
+    ['Nombre',c=>c.nombre||''],['Tipo',c=>c.tipo||''],['Persona',c=>c.persona||''],['NIF',c=>c.nif||''],['Teléfono',c=>c.telefono||''],
+    ['Email',c=>c.email||''],['Dirección',c=>c.direccion||''],['Notas',c=>c.notas||'']]},
+];
+function _expPrefs(){try{return JSON.parse(localStorage.getItem('shi_exp_prefs')||'{}');}catch{return{};}}
+function openExport(){
+  const pr=_expPrefs();
+  document.getElementById('exp-secs').innerHTML=EXP_SECS.map(s=>{
+    const on=pr[s.k]?pr[s.k].on:s.k==='pedidos';
+    const off=pr[s.k]?.off||[];
+    return `<div style="border:1px solid var(--brd);border-radius:10px;padding:8px 12px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <label style="display:flex;align-items:center;gap:8px;flex:1;font-size:14px;font-weight:600;cursor:pointer">
+          <input type="checkbox" id="exp-${s.k}" ${on?'checked':''} style="width:18px;height:18px;accent-color:var(--pri)"> ${s.t}
+          <span style="font-size:11px;color:var(--txt2);font-weight:400">(${s.rows().length})</span>
+        </label>
+        <button class="btn sm" type="button" onclick="const d=document.getElementById('expc-${s.k}');d.style.display=d.style.display==='none'?'':'none'">Columnas ▾</button>
+      </div>
+      <div id="expc-${s.k}" style="display:none;margin-top:8px">
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <button class="btn sm" type="button" style="font-size:11px" onclick="_expAll('${s.k}',true)">Todas</button>
+          <button class="btn sm" type="button" style="font-size:11px" onclick="_expAll('${s.k}',false)">Ninguna</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:4px 10px">
+          ${s.cols.map((c,i)=>`<label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer"><input type="checkbox" class="expcol-${s.k}" data-i="${i}" ${off.includes(c[0])?'':'checked'} style="accent-color:var(--pri)"> ${c[0]}</label>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  document.getElementById('expov').style.display='flex';
+}
+function _expAll(k,v){document.querySelectorAll('.expcol-'+k).forEach(c=>c.checked=v);}
+function _loadXLSX(){
+  if(window.XLSX)return Promise.resolve();
+  return new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=ko;document.head.appendChild(s);});
+}
+async function exportarExcel(){
+  const desde=document.getElementById('exp-desde').value,hasta=document.getElementById('exp-hasta').value;
+  const pr={},hojas=[];
+  EXP_SECS.forEach(s=>{
+    const on=document.getElementById('exp-'+s.k).checked;
+    const cols=s.cols.filter((c,i)=>document.querySelector(`.expcol-${s.k}[data-i="${i}"]`).checked);
+    pr[s.k]={on,off:s.cols.filter(c=>!cols.includes(c)).map(c=>c[0])};
+    if(on&&cols.length)hojas.push({s,cols});
+  });
+  if(!hojas.length){alert('Marca al menos un apartado (y alguna columna) para exportar.');return;}
+  localStorage.setItem('shi_exp_prefs',JSON.stringify(pr));
+  const btn=document.getElementById('exp-btn');btn.disabled=true;btn.textContent='Preparando...';
+  try{await _loadXLSX();}catch{btn.disabled=false;btn.textContent='⬇️ Descargar Excel';alert('❌ No se pudo cargar el generador de Excel. Revisa la conexión a internet.');return;}
+  const wb=XLSX.utils.book_new();
+  hojas.forEach(({s,cols})=>{
+    let rows=s.rows();
+    if(s.fecha&&(desde||hasta))rows=rows.filter(r=>{const f=r[s.fecha]||'';return f&&(!desde||f>=desde)&&(!hasta||f<=hasta);});
+    const data=[cols.map(c=>c[0]),...rows.map(r=>cols.map(c=>c[1](r)))];
+    const ws=XLSX.utils.aoa_to_sheet(data);
+    ws['!cols']=cols.map((c,i)=>({wch:Math.min(50,Math.max(...data.map(r=>String(r[i]??'').length))+2)}));
+    XLSX.utils.book_append_sheet(wb,ws,s.hoja);
+  });
+  XLSX.writeFile(wb,`Mushbits_${today()}.xlsx`);
+  btn.disabled=false;btn.textContent='⬇️ Descargar Excel';
+  closeModal();
 }
 
 // ─── REFRESCO DE DATOS ───────────────────────────────────────────────────────
