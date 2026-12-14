@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg2)}
         <option value="2">⏳ Pend. Servir</option>
         <option value="3">📦 Pend. Factura</option>
         <option value="4">🧾 Pend. Cobro</option>
-        <option value="5">✅ Cobrado</option>
+        <option value="5">✅ Cobrado / Muestra entregada</option>
       </select>
       <button class="btn p" onclick="openPedido()">+ Nuevo pedido</button>
     </div>
@@ -653,7 +653,15 @@ function getClaudeKey(){return localStorage.getItem('shi_claude_key')||'';}
 const SB_HDR={'Content-Type':'application/json','apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Prefer':'return=representation'};
 
 async function sbGet(t){try{const r=await fetch(`${SB_URL}/rest/v1/${t}?order=id`,{headers:SB_HDR});if(!r.ok)return null;return r.json();}catch{return null;}}
-async function sbInsert(t,obj){try{const{created_at,...d}=obj;const r=await fetch(`${SB_URL}/rest/v1/${t}`,{method:'POST',headers:SB_HDR,body:JSON.stringify(d)});if(!r.ok){const err=await r.json().catch(()=>({}));return{__error__:true,__body__:d,__msg__:err.message||''};}const res=await r.json();return Array.isArray(res)?res[0]:res;}catch{return null;}}
+async function _sbPost(t,d){const r=await fetch(`${SB_URL}/rest/v1/${t}`,{method:'POST',headers:SB_HDR,body:JSON.stringify(d)});if(!r.ok){const err=await r.json().catch(()=>({}));return{__error__:true,__body__:d,__msg__:err.message||'',__code__:err.code||''};}const res=await r.json();return Array.isArray(res)?res[0]:res;}
+async function sbMaxId(t){try{const r=await fetch(`${SB_URL}/rest/v1/${t}?select=id&order=id.desc&limit=1`,{headers:SB_HDR});if(!r.ok)return null;const res=await r.json();return res[0]?.id||0;}catch{return null;}}
+// El número (id) lo pone Supabase, nunca el dispositivo: así dos personas a la vez no se pisan.
+// Si la tabla exige id o su contador va atrasado, se usa el máximo real de Supabase + 1 y se reintenta si otro lo coge antes.
+async function sbInsert(t,obj){try{const{created_at,id,...d}=obj;let r=await _sbPost(t,d);
+  if(r.__error__&&(r.__code__==='23505'||(r.__code__==='23502'&&r.__msg__.includes('"id"')))){
+    for(let i=0;i<5;i++){const max=await sbMaxId(t);if(max==null)break;r=await _sbPost(t,{...d,id:max+1});if(!(r.__error__&&r.__code__==='23505'))break;}
+  }
+  return r;}catch{return null;}}
 async function sbUpdate(t,id,obj){try{const{id:_,created_at,...d}=obj;const r=await fetch(`${SB_URL}/rest/v1/${t}?id=eq.${id}`,{method:'PATCH',headers:SB_HDR,body:JSON.stringify(d)});if(!r.ok){const err=await r.json().catch(()=>({}));return{__error__:true,__body__:d,__msg__:err.message||''};}const res=await r.json();if(Array.isArray(res)&&!res.length)return{__error__:true,__body__:d,__msg__:'Supabase no actualizó ninguna fila (permisos/RLS o fila inexistente)'};return Array.isArray(res)?res[0]:res;}catch{return null;}}
 async function sbGetRow(t,id){try{const r=await fetch(`${SB_URL}/rest/v1/${t}?id=eq.${id}`,{headers:SB_HDR});if(!r.ok)return null;const res=await r.json();return Array.isArray(res)?res[0]??null:res;}catch{return null;}}
 
@@ -672,6 +680,14 @@ function _saveConExtra(conId,obj){const ext={};_conExtraFields.forEach(f=>{if(ob
 function _loadConExtra(conId){try{return JSON.parse(localStorage.getItem('con_ext_'+conId)||'{}');}catch{return{};}}
 function _mergeConExtra(contactos){return contactos.map(c=>{const ext=_loadConExtra(c.id);return Object.keys(ext).length?{...c,...ext}:c;});}
 async function sbDelete(t,id){try{await fetch(`${SB_URL}/rest/v1/${t}?id=eq.${id}`,{method:'DELETE',headers:{...SB_HDR,'Prefer':''}});}catch{}}
+// Salidas automáticas de un pedido: se leen de Supabase (no solo de la copia local, que puede estar atrasada)
+async function movsDePedido(pid){
+  const loc=DB.movimientos.filter(m=>(m.notas||'').startsWith('ped:'+pid+':'));
+  let remote=[];
+  try{const r=await fetch(`${SB_URL}/rest/v1/movimientos_shirake?notas=like.${encodeURIComponent('ped:'+pid+':*')}&order=id`,{headers:SB_HDR});if(r.ok)remote=await r.json();}catch{}
+  const byId=new Map([...loc,...remote].map(m=>[m.id,m]));
+  return [...byId.values()].sort((a,b)=>a.id-b.id);
+}
 
 function showLoading(m){let el=document.getElementById('sb-bar');if(!el){el=document.createElement('div');el.id='sb-bar';el.style.cssText='position:fixed;top:52px;left:0;right:0;background:var(--pri);color:#fff;text-align:center;padding:5px;font-size:12px;z-index:999';document.body.appendChild(el);}el.textContent=m;el.style.display='block';}
 function hideLoading(){const el=document.getElementById('sb-bar');if(el)el.style.display='none';}
@@ -785,6 +801,8 @@ function showPage(n){
 // ─── PROCESO (5 pasos) ────────────────────────────────────────────────────────
 function getProceso(p){
   if((p.cobro||'').trim()) return {step:5,label:'✅ Cobrado',cls:'5'};
+  // Las muestras no se facturan: con albarán ya están terminadas
+  if((p.albaran||'').trim()&&!(p.factura||'').trim()&&esSoloMuestras(p)) return {step:5,label:'✅ Muestra entregada',cls:'5'};
   if((p.factura||'').trim()) return {step:4,label:'🧾 Pend. Cobro',cls:'4'};
   if((p.albaran||'').trim()) return {step:3,label:'📦 Pend. Factura',cls:'3'};
   if((p.fecha_prevista||'').trim()) return {step:2,label:'⏳ Pend. Servir',cls:'2'};
@@ -809,6 +827,11 @@ function getLineas(p){
   if(p.lineas){try{const l=JSON.parse(p.lineas);if(Array.isArray(l)&&l.length)return l;}catch{}}
   if(p.producto||p.cajas) return [{producto:p.producto||'',cajas:p.cajas||''}];
   return [{producto:'',cajas:''}];
+}
+
+function esSoloMuestras(p){
+  const ls=getLineas(p).filter(l=>l.producto&&!l.extra);
+  return ls.length>0&&ls.every(l=>/muestra/i.test(l.producto));
 }
 
 function getLineasForm(){
@@ -949,7 +972,9 @@ async function adjustStock(lineas,op,cliente='',pedidoId=null,fechaMov=null){
       const notas=pedidoId?'ped:'+pedidoId+':'+l.producto:l.producto;
       const mov={id:DB.nid.m,stock_id:s.id,tipo:'salida',cajas:delta,fecha:fechaMov||today(),ref:cliente||'Pedido',notas};
       const mr=await sbInsert('movimientos_shirake',mov);
-      if(mr&&mr.id)mov.id=mr.id;
+      // Solo se guarda en local si Supabase lo aceptó: un id inventado podría borrar luego el movimiento de otro
+      if(!mr||mr.__error__||!mr.id){alert('⚠️ El stock de '+s.producto+' se descontó, pero no se pudo apuntar la salida en el historial.\n'+(mr?.__msg__||'Revisa la conexión.'));continue;}
+      mov.id=mr.id;
       DB.movimientos.push(mov);DB.nid.m=Math.max(DB.nid.m,mov.id+1);
     }
   }
@@ -1218,7 +1243,7 @@ async function savePedido(){
   if(_editPedId){
     const anterior=DB.pedidos.find(x=>x.id===_editPedId);
     // Borrar movimientos automáticos anteriores de este pedido
-    const oldMovs=DB.movimientos.filter(m=>(m.notas||'').startsWith('ped:'+_editPedId+':'));
+    const oldMovs=await movsDePedido(_editPedId);
     const oldMovIds=oldMovs.map(m=>m.id);
     const fechaOrig=oldMovs[0]?.fecha||obj.fecha_pedido||null;
     for(const mid of oldMovIds) await sbDelete('movimientos_shirake',mid);
@@ -1271,7 +1296,7 @@ async function delPedido(id){
   showLoading('Eliminando...');
   const p=DB.pedidos.find(x=>x.id===id);
   if(p) await adjustStock(getLineas(p),'sumar');
-  const movIds=DB.movimientos.filter(m=>(m.notas||'').startsWith('ped:'+id+':')).map(m=>m.id);
+  const movIds=(await movsDePedido(id)).map(m=>m.id);
   for(const mid of movIds) await sbDelete('movimientos_shirake',mid);
   DB.movimientos=DB.movimientos.filter(m=>!movIds.includes(m.id));
   await sbDelete('pedidos_shirake',id);
