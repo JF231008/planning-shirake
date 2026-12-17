@@ -224,6 +224,7 @@ tr:hover td{background:var(--bg2)}
       <button class="nav-btn" onclick="showPage('alertas')" id="nb-alertas">🔔 Alertas <span class="cnt" id="acnt" style="display:none"></span></button>
       <button class="nav-btn" onclick="showPage('historial')" id="nb-historial">📜 Historial</button>
       <button class="nav-btn" onclick="showPage('contactos')" id="nb-contactos">👥 Contactos</button>
+      <button class="nav-btn" onclick="showPage('registro')" id="nb-registro">🔒 Registro</button>
     </div>
   </div>
   <div style="display:flex;align-items:center;gap:12px">
@@ -236,6 +237,7 @@ tr:hover td{background:var(--bg2)}
         <div class="notif-list" id="notif-list"><div class="notif-empty">Sin actividad reciente</div></div>
       </div>
     </div>
+    <button class="btn sm" onclick="openUsuario(true)" title="Cambiar de persona">👤 <span id="user-name"></span></button>
     <button class="btn sm" onclick="openExport()" title="Exportar a Excel">📊 Excel</button>
     <button class="btn sm" onclick="openSettings()">⚙️ Ajustes</button>
   </div>
@@ -342,6 +344,53 @@ tr:hover td{background:var(--bg2)}
     <div id="cgrid" class="cards"></div>
   </div>
 
+  <!-- ─── REGISTRO (privado, con PIN) ─── -->
+  <div id="page-registro" class="page">
+    <div id="reg-lock" style="max-width:340px;margin:40px auto;background:var(--sur);border:1px solid var(--brd);border-radius:14px;padding:22px;text-align:center">
+      <div style="font-size:32px">🔒</div>
+      <div style="font-weight:600;margin:6px 0 4px" id="reg-lock-title">Apartado privado</div>
+      <div style="font-size:12px;color:var(--txt2);margin-bottom:14px" id="reg-lock-txt">Introduce tu PIN para ver la actividad de cada persona.</div>
+      <input type="password" id="reg-pin" inputmode="numeric" autocomplete="off" placeholder="PIN" style="width:100%;font-size:16px;letter-spacing:3px;text-align:center;padding:9px;border-radius:8px;border:1px solid var(--brd);margin-bottom:8px" onkeydown="if(event.key==='Enter')desbloquearRegistro()">
+      <input type="password" id="reg-pin2" inputmode="numeric" autocomplete="off" placeholder="Repite el PIN" style="display:none;width:100%;font-size:16px;letter-spacing:3px;text-align:center;padding:9px;border-radius:8px;border:1px solid var(--brd);margin-bottom:8px" onkeydown="if(event.key==='Enter')desbloquearRegistro()">
+      <button class="btn p" style="width:100%;justify-content:center" onclick="desbloquearRegistro()" id="reg-lock-btn">Entrar</button>
+    </div>
+    <div id="reg-body" style="display:none">
+      <div class="metrics" id="reg-metrics"></div>
+      <div class="toolbar">
+        <select id="reg-persona" onchange="pintarRegistro()"><option value="">Todas las personas</option></select>
+        <select id="reg-tipo" onchange="pintarRegistro()">
+          <option value="salidas">📤 Solo salidas (pedidos y salidas de stock)</option>
+          <option value="">Todas las acciones</option>
+          <option value="pedido">📋 Pedidos</option>
+          <option value="movimiento">🔄 Entradas y salidas de stock</option>
+          <option value="stock">📦 Productos</option>
+          <option value="contacto">👥 Contactos</option>
+        </select>
+        <input type="date" id="reg-desde" onchange="pintarRegistro()" title="Desde">
+        <input type="date" id="reg-hasta" onchange="pintarRegistro()" title="Hasta">
+        <button class="btn sm" onclick="rRegistro(true)" title="Actualizar">🔄</button>
+        <button class="btn sm" onclick="cambiarPinRegistro()">🔑 Cambiar PIN</button>
+        <button class="btn sm" onclick="bloquearRegistro()">🔒 Cerrar</button>
+      </div>
+      <div id="reg-list"></div>
+      <div class="rcount" id="reg-count"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Modal ¿Quién eres? -->
+<div id="userov" class="ov" style="display:none">
+  <div class="modal" style="max-width:380px">
+    <div class="modal-title"><span>👋 ¿Quién eres?</span><button class="btn sm" id="user-close" onclick="document.getElementById('userov').style.display='none'">✕</button></div>
+    <div style="font-size:12px;color:var(--txt2);margin-bottom:12px">Escribe tu nombre para poder trabajar. Quedará apuntado en cada pedido, salida de stock o cambio que hagas desde este dispositivo.</div>
+    <div class="fl">
+      <label>Tu nombre</label>
+      <input type="text" id="i-usuario" list="usuarios-list" autocomplete="off" placeholder="Ej: Joan" style="font-size:15px" onkeydown="if(event.key==='Enter')guardarUsuario()">
+      <datalist id="usuarios-list"></datalist>
+    </div>
+    <div class="mbt"><button class="btn p" onclick="guardarUsuario()">Empezar</button></div>
+  </div>
 </div>
 
 <!-- ─── BOTTOM NAV ─── -->
@@ -352,6 +401,7 @@ tr:hover td{background:var(--bg2)}
     <button class="bnav-btn" onclick="showPage('alertas')" id="bn-alertas"><span class="bico">🔔</span><span class="blbl">Alertas</span></button>
     <button class="bnav-btn" onclick="showPage('historial')" id="bn-historial"><span class="bico">📜</span><span class="blbl">Historial</span></button>
     <button class="bnav-btn" onclick="showPage('contactos')" id="bn-contactos"><span class="bico">👥</span><span class="blbl">Contactos</span></button>
+    <button class="bnav-btn" onclick="showPage('registro')" id="bn-registro"><span class="bico">🔒</span><span class="blbl">Registro</span></button>
   </div>
 </div>
 
@@ -761,6 +811,7 @@ function desbloquearNIFContacto(){
 
 // ─── INIT ────────────────────────────────────────────────────────────────────
 async function init(){
+  pintarUsuario();if(!getUsuario())openUsuario(false);
   const d=new Date();
   document.getElementById('topdate').textContent=d.toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
   showLoading('Cargando...');
@@ -796,6 +847,7 @@ function showPage(n){
   document.getElementById('bn-'+n).classList.add('on');
   if(n==='alertas')rAlertas();
   if(n==='historial')rHistorial();
+  if(n==='registro')rRegistro();
 }
 
 // ─── PROCESO (5 pasos) ────────────────────────────────────────────────────────
@@ -1265,7 +1317,7 @@ async function savePedido(){
     await adjustStock(lineasList,'restar',obj.cliente,obj.id);
   }
   hideLoading();closeModal();rPedidos();rStock();rAlertas();updateAlertBadge();_autoRefreshHistorial();
-  logActividad('pedido',(_editPedId?'Pedido actualizado':'Nuevo pedido')+': '+obj.cliente+(obj.cajas?' · '+obj.cajas+' cajas':''));
+  logActividad('pedido',(_editPedId?'Pedido actualizado':'Nuevo pedido')+' '+genId(obj)+': '+obj.cliente+(obj.cajas?' · '+obj.cajas+' cajas':'')+_resumenLineas(lineasList));
   _autoSyncContacto(obj);
   if(!obj.contacto_id) showToast({tipo:'contacto',mensaje:'Pedido guardado. «'+obj.cliente+'» no tiene ficha de contacto: puedes crearla desde Contactos.'});
   return obj.id;
@@ -1301,6 +1353,7 @@ async function delPedido(id){
   DB.movimientos=DB.movimientos.filter(m=>!movIds.includes(m.id));
   await sbDelete('pedidos_shirake',id);
   DB.pedidos=DB.pedidos.filter(x=>x.id!==id);
+  if(p)logActividad('pedido','Pedido eliminado '+genId(p)+': '+p.cliente+(p.cajas?' · '+p.cajas+' cajas':''));
   hideLoading();closeModal();rPedidos();rStock();rAlertas();updateAlertBadge();
 }
 function delPedidoEdit(){if(_editPedId)delPedido(_editPedId);}
@@ -1513,8 +1566,10 @@ async function saveStock(){
 async function delStock(id){
   if(!confirm('¿Eliminar este producto?'))return;
   showLoading('Eliminando...');
+  const s=DB.stock.find(x=>x.id===id);
   await sbDelete('stock_shirake',id);
   DB.stock=DB.stock.filter(x=>x.id!==id);
+  if(s)logActividad('stock','Producto eliminado: '+s.producto+' · '+(s.cajas||0)+' cajas');
   hideLoading();closeModal();rStock();rAlertas();updateAlertBadge();
 }
 function delStockEdit(){if(_editStkId)delStock(_editStkId);}
@@ -2126,8 +2181,10 @@ async function _autoSyncPedidosDesdeContacto(contacto){
 async function delContacto(id){
   if(!confirm('¿Eliminar este contacto?'))return;
   showLoading('Eliminando...');
+  const c=DB.contactos.find(x=>x.id===id);
   await sbDelete('contactos_shirake',id);
   DB.contactos=DB.contactos.filter(x=>x.id!==id);
+  if(c)logActividad('contacto','Contacto eliminado: '+c.nombre);
   hideLoading();closeModal();rContactos();
 }
 function delContactoEdit(){if(_editConId)delContacto(_editConId);}
@@ -2162,8 +2219,128 @@ let _lastActivity=new Date().toISOString();
 let _notifUnread=0;
 const _notifHistory=[];
 
+// Cada acción se guarda como «[Nombre] mensaje» para saber quién la hizo
 function logActividad(tipo,mensaje){
-  sbInsert('actividad_shirake',{tipo,mensaje}).catch(()=>{});
+  const u=getUsuario();
+  sbInsert('actividad_shirake',{tipo,mensaje:(u?'['+u+'] ':'')+mensaje}).catch(()=>{});
+}
+function _partirActividad(m){const r=/^\[([^\]]+)\] /.exec(m||'');return r?{usuario:r[1],texto:m.slice(r[0].length)}:{usuario:'',texto:m||''};}
+function _sinUsuario(m){return _partirActividad(m).texto;}
+function _h(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function _resumenLineas(ls){
+  const t=(ls||[]).filter(l=>l.producto&&parseInt(l.cajas)).map(l=>l.producto+' '+l.cajas);
+  return t.length?' ('+t.join(', ')+')':'';
+}
+
+// ─── PERSONA QUE USA LA APP ──────────────────────────────────────────────────
+function getUsuario(){try{return localStorage.getItem('shi_usuario')||'';}catch{return '';}}
+function pintarUsuario(){const el=document.getElementById('user-name');if(el)el.textContent=getUsuario()||'¿Quién eres?';}
+async function openUsuario(cerrable){
+  document.getElementById('user-close').style.display=cerrable&&getUsuario()?'':'none';
+  document.getElementById('i-usuario').value=getUsuario();
+  document.getElementById('userov').style.display='flex';
+  setTimeout(()=>document.getElementById('i-usuario').focus(),50);
+  // Sugerir los nombres que ya se han usado, para que cada persona escriba siempre el mismo
+  const acts=await sbGet('actividad_shirake');
+  const noms=[...new Set((acts||[]).map(a=>_partirActividad(a.mensaje).usuario).filter(Boolean))].sort();
+  document.getElementById('usuarios-list').innerHTML=noms.map(n=>`<option value="${_h(n)}">`).join('');
+}
+function guardarUsuario(){
+  const n=document.getElementById('i-usuario').value.trim().replace(/[\[\]]/g,'').replace(/\s+/g,' ');
+  if(n.length<2){alert('Escribe tu nombre para poder trabajar.');return;}
+  try{localStorage.setItem('shi_usuario',n);}catch{}
+  document.getElementById('userov').style.display='none';
+  pintarUsuario();
+}
+
+// ─── REGISTRO PRIVADO (solo con PIN) ─────────────────────────────────────────
+// El PIN se guarda cifrado (SHA-256) como un registro especial de actividad_shirake (tipo «config»), así vale en todos los dispositivos
+let _regUnlocked=false,_regActs=[];
+async function _sha(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mushbits:'+s)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
+async function _pinRegistro(){
+  try{const r=await fetch(`${SB_URL}/rest/v1/actividad_shirake?tipo=eq.config&mensaje=like.admin_pin:*&order=id.asc`,{headers:SB_HDR});if(!r.ok)return undefined;return await r.json();}catch{return undefined;}
+}
+async function rRegistro(forzar){
+  if(!_regUnlocked){
+    const filas=await _pinRegistro();
+    const nuevo=Array.isArray(filas)&&!filas.length;
+    document.getElementById('reg-lock').style.display='';
+    document.getElementById('reg-body').style.display='none';
+    document.getElementById('reg-lock-title').textContent=nuevo?'Crea tu PIN':'Apartado privado';
+    document.getElementById('reg-lock-txt').textContent=nuevo?'Es la primera vez: elige un PIN. Solo quien lo sepa podrá abrir este apartado.':'Introduce tu PIN para ver la actividad de cada persona.';
+    document.getElementById('reg-pin2').style.display=nuevo?'':'none';
+    document.getElementById('reg-lock-btn').textContent=nuevo?'Guardar PIN':'Entrar';
+    document.getElementById('reg-pin').value='';document.getElementById('reg-pin2').value='';
+    setTimeout(()=>document.getElementById('reg-pin').focus(),50);
+    return;
+  }
+  document.getElementById('reg-lock').style.display='none';
+  document.getElementById('reg-body').style.display='';
+  if(forzar||!_regActs.length){
+    showLoading('Cargando registro...');
+    const acts=await sbGet('actividad_shirake');
+    hideLoading();
+    _regActs=(acts||[]).filter(a=>a.tipo!=='config').map(a=>({...a,..._partirActividad(a.mensaje)}));
+    const sel=document.getElementById('reg-persona'),act=sel.value;
+    const noms=[...new Set(_regActs.map(a=>a.usuario||''))].sort((a,b)=>!a?1:!b?-1:a.localeCompare(b));
+    sel.innerHTML='<option value="">Todas las personas</option>'+noms.map(n=>`<option value="${_h(n||'-')}">${n?'👤 '+_h(n):'❔ Sin nombre (antes del registro)'}</option>`).join('');
+    sel.value=act;
+  }
+  pintarRegistro();
+}
+async function desbloquearRegistro(){
+  const pin=document.getElementById('reg-pin').value.trim();
+  if(!pin){alert('Escribe el PIN.');return;}
+  const filas=await _pinRegistro();
+  if(filas===undefined){alert('❌ No se pudo comprobar el PIN. Revisa la conexión.');return;}
+  if(!filas.length){
+    if(pin.length<4){alert('El PIN debe tener al menos 4 cifras.');return;}
+    if(pin!==document.getElementById('reg-pin2').value.trim()){alert('Los dos PIN no coinciden.');return;}
+    const r=await sbInsert('actividad_shirake',{tipo:'config',mensaje:'admin_pin:'+await _sha(pin)});
+    if(!r||r.__error__){alert('❌ No se pudo guardar el PIN.\n'+(r?.__msg__||''));return;}
+    alert('✅ PIN guardado. Apúntalo: sin él no se puede abrir este apartado.');
+  } else if(filas[0].mensaje!=='admin_pin:'+await _sha(pin)){alert('❌ PIN incorrecto');return;}
+  _regUnlocked=true;rRegistro(true);
+}
+function bloquearRegistro(){_regUnlocked=false;_regActs=[];rRegistro();}
+async function cambiarPinRegistro(){
+  const filas=await _pinRegistro();
+  if(!filas||!filas.length){alert('❌ No se pudo leer el PIN actual. Revisa la conexión.');return;}
+  const viejo=prompt('PIN actual:');if(viejo===null)return;
+  if(filas[0].mensaje!=='admin_pin:'+await _sha(viejo.trim())){alert('❌ PIN incorrecto');return;}
+  const nuevo=(prompt('Nuevo PIN (mínimo 4 cifras):')||'').trim();if(nuevo.length<4){alert('El PIN debe tener al menos 4 cifras.');return;}
+  if(nuevo!==(prompt('Repite el nuevo PIN:')||'').trim()){alert('Los dos PIN no coinciden.');return;}
+  // Vale el PIN más antiguo: se cambia el texto de esa fila
+  const r=await sbUpdate('actividad_shirake',filas[0].id,{tipo:'config',mensaje:'admin_pin:'+await _sha(nuevo)});
+  if(!r||r.__error__){alert('❌ No se pudo cambiar el PIN.\n'+(r?.__msg__||''));return;}
+  alert('✅ PIN cambiado.');
+}
+function _esSalida(a){return (a.tipo==='pedido'&&!/^Pedido eliminado/.test(a.texto))||(a.tipo==='movimiento'&&/Salida/.test(a.texto));}
+function pintarRegistro(){
+  const per=document.getElementById('reg-persona').value,tipo=document.getElementById('reg-tipo').value;
+  const desde=document.getElementById('reg-desde').value,hasta=document.getElementById('reg-hasta').value;
+  const fLoc=a=>{const d=new Date(a.created_at);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+  const enFechas=a=>(!desde||fLoc(a)>=desde)&&(!hasta||fLoc(a)<=hasta);
+  const rows=_regActs.filter(a=>
+    (!per||(per==='-'?!a.usuario:a.usuario===per))&&
+    (!tipo||(tipo==='salidas'?_esSalida(a):a.tipo===tipo))&&enFechas(a)
+  ).sort((a,b)=>b.created_at<a.created_at?-1:1);
+  // Resumen por persona (con el filtro de fechas)
+  const base=_regActs.filter(enFechas),cnt={};
+  base.forEach(a=>{const k=a.usuario||'Sin nombre';cnt[k]=cnt[k]||{acc:0,sal:0};cnt[k].acc++;if(_esSalida(a))cnt[k].sal++;});
+  document.getElementById('reg-metrics').innerHTML=Object.entries(cnt).sort((a,b)=>b[1].acc-a[1].acc).map(([k,v])=>
+    `<div class="mc" style="cursor:pointer" onclick="document.getElementById('reg-persona').value='${k==='Sin nombre'?'-':_h(k).replace(/'/g,"\\'")}';pintarRegistro()"><div class="mc-l">${k==='Sin nombre'?'❔':'👤'} ${_h(k)}</div><div class="mc-v" style="color:var(--pri)">${v.sal}</div><div style="font-size:11px;color:var(--txt2)">salidas · ${v.acc} acciones</div></div>`).join('')||'<div class="empty">Sin actividad</div>';
+  const ico={pedido:'📋',stock:'📦',contacto:'👥',movimiento:'🔄'};
+  document.getElementById('reg-list').innerHTML=rows.length?rows.map(a=>{
+    const d=new Date(a.created_at);
+    return `<div style="display:flex;gap:10px;align-items:flex-start;background:var(--sur);border:1px solid var(--brd);border-radius:10px;padding:9px 12px;margin-bottom:6px">
+      <div style="font-size:18px">${ico[a.tipo]||'🔔'}</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:13px;word-break:break-word">${_h(a.texto)}</div>
+        <div style="font-size:11px;color:var(--txt2);margin-top:2px">${a.usuario?'👤 <strong>'+_h(a.usuario)+'</strong>':'❔ Sin nombre'} · ${d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit',year:'numeric'})} ${d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}</div>
+      </div></div>`;
+  }).join(''):'<div class="empty">No hay acciones con estos filtros</div>';
+  document.getElementById('reg-count').textContent=rows.length+' acciones';
 }
 
 function _timeAgo(iso){
@@ -2176,7 +2353,7 @@ function showToast(rec){
   const ico=_nicoMap[rec.tipo]||'🔔';
   const el=document.createElement('div');
   el.className='toast';
-  el.innerHTML=`<div class="toast-ico">${ico}</div><div><div class="toast-msg">${rec.mensaje}</div><div class="toast-time">ahora mismo</div></div>`;
+  el.innerHTML=`<div class="toast-ico">${ico}</div><div><div class="toast-msg">${_sinUsuario(rec.mensaje)}</div><div class="toast-time">ahora mismo</div></div>`;
   const wrap=document.getElementById('toast-wrap');
   if(!wrap)return;
   wrap.appendChild(el);
@@ -2188,7 +2365,7 @@ function renderNotifPanel(){
   const list=document.getElementById('notif-list');
   if(!list)return;
   if(!_notifHistory.length){list.innerHTML='<div class="notif-empty">Sin actividad reciente</div>';return;}
-  list.innerHTML=_notifHistory.slice(0,30).map(r=>`<div class="notif-item"><div class="ni-ico">${_nicoMap[r.tipo]||'🔔'}</div><div><div class="ni-txt">${r.mensaje}</div><div class="ni-time">${_timeAgo(r.created_at)}</div></div></div>`).join('');
+  list.innerHTML=_notifHistory.slice(0,30).map(r=>`<div class="notif-item"><div class="ni-ico">${_nicoMap[r.tipo]||'🔔'}</div><div><div class="ni-txt">${_sinUsuario(r.mensaje)}</div><div class="ni-time">${_timeAgo(r.created_at)}</div></div></div>`).join('');
 }
 
 function updateNotifBadge(){
@@ -2222,7 +2399,7 @@ async function _pollActivity(){
     const recs=await r.json();
     if(!recs||!recs.length)return;
     _lastActivity=recs[recs.length-1].created_at;
-    recs.forEach(rec=>{_notifHistory.unshift(rec);showToast(rec);_notifUnread++;});
+    recs.filter(rec=>rec.tipo!=='config').forEach(rec=>{_notifHistory.unshift(rec);showToast(rec);_notifUnread++;});
     if(_notifHistory.length>50)_notifHistory.length=50;
     updateNotifBadge();
   }catch{}
